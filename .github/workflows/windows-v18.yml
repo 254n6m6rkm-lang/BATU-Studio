@@ -1,0 +1,68 @@
+name: BATU Studio v18 - Professional Windows Setup
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'v18/**'
+      - '.github/workflows/windows-v18.yml'
+permissions:
+  contents: read
+concurrency:
+  group: batu-studio-windows-v18
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Validate and unpack exact v17 source
+        shell: pwsh
+        run: |
+          $zip = 'BATU_Studio_v17_Windows_CI.zip'
+          if (!(Test-Path $zip)) { throw 'Upload BATU_Studio_v17_Windows_CI.zip to repository root first.' }
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne '1454c4111ce6e41b5863dad59b2765b4287f074eeaec09cd44bffce639d4999b') { throw 'Source archive checksum mismatch.' }
+          Expand-Archive -LiteralPath $zip -DestinationPath project
+          Copy-Item -LiteralPath 'ci/ai_worker.py' -Destination 'project/source/ai_worker.py' -Force
+          python v18/apply_v18.py project
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install build tools (build machine only)
+        working-directory: project
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install --upgrade pip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.5.1+cpu torchaudio==2.5.1+cpu
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install -r requirements-build.txt onnxruntime==1.31.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test corrected WAV writer
+        working-directory: project
+        run: python source/ai_worker.py --wav-self-test
+      - name: Build bundled offline installer and test media and AI engines
+        working-directory: project
+        run: python build_windows.py
+      - name: Verify installation and run installed application tests
+        working-directory: project
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP 'BATU-Install-Smoke'
+          $setup = Join-Path $PWD 'release\BATU_Studio_v18_FULL_Setup.exe'
+          $p = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$target`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer exit $($p.ExitCode)" }
+          python build_windows.py --test-installed "$target"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BATU-Studio-v18-PRO-FULL-Setup
+          path: project/release/*
+          if-no-files-found: error
+          compression-level: 0
