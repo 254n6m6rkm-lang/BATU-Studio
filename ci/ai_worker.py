@@ -45,7 +45,7 @@ def install_wav_writer():
                     elif bits == 32:
                         data = pcm.astype("<i4").tobytes()
                     else:
-                        values = pcm.astype("<i4").view(np.uint8).reshape(-1, 4)
+                        values = np.ascontiguousarray(pcm, dtype="<i4").view(np.uint8).reshape(-1, 4)
                         data = values[:, :3].tobytes()
                     out.writeframesraw(data)
             return
