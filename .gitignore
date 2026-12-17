@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+build/
+stage/
+dist/
+release/
+*.spec
+*.log
