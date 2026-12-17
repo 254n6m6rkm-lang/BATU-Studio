@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'BATU_Studio_v17_Windows_CI.zip'
+      - '.github/workflows/windows.yml'
+      - 'ci/**'
 permissions:
   contents: read
 concurrency:
@@ -28,6 +30,7 @@ jobs:
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           if ($hash -ne '1454c4111ce6e41b5863dad59b2765b4287f074eeaec09cd44bffce639d4999b') { throw 'Source archive checksum mismatch.' }
           Expand-Archive -LiteralPath $zip -DestinationPath project
+          Copy-Item -LiteralPath 'ci/ai_worker.py' -Destination 'project/source/ai_worker.py' -Force
       - name: Install build tools (build machine only)
         working-directory: project
         shell: pwsh
@@ -40,6 +43,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m pip install -r requirements-build.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test corrected WAV writer
+        working-directory: project
+        run: python source/ai_worker.py --wav-self-test
       - name: Build bundled offline installer and test media and AI engines
         working-directory: project
         run: python build_windows.py
